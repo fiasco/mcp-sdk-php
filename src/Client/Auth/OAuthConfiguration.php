@@ -44,6 +44,7 @@ class OAuthConfiguration
      * Create OAuth configuration.
      *
      * @param ClientCredentials|null $clientCredentials Pre-registered client credentials
+     * @param string|null $authorizationServer Explicit authorization server URL (out-of-band configuration per RFC 9470)
      * @param TokenStorageInterface|null $tokenStorage Token persistence storage.
      *        NOTE: Default MemoryTokenStorage only persists tokens for the PHP
      *        process lifetime. For web applications, use FileTokenStorage instead.
@@ -60,6 +61,7 @@ class OAuthConfiguration
      */
     public function __construct(
         private ?ClientCredentials $clientCredentials = null,
+        private ?string $authorizationServer = null,
         ?TokenStorageInterface $tokenStorage = null,
         private ?AuthorizationCallbackInterface $authCallback = null,
         private bool $enableCimd = true,
@@ -93,6 +95,17 @@ class OAuthConfiguration
     public function getClientCredentials(): ?ClientCredentials
     {
         return $this->clientCredentials;
+    }
+
+    /**
+     * Get explicit authorization server URL.
+     *
+     * When protected resource metadata is not available (OPTIONAL per RFC 9470),
+     * this provides out-of-band configuration of the authorization server.
+     */
+    public function getAuthorizationServer(): ?string
+    {
+        return $this->authorizationServer;
     }
 
     /**

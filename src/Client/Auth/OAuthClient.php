@@ -105,6 +105,44 @@ class OAuthClient implements OAuthClientInterface
     {
         $this->logger->info('Handling 401 Unauthorized', ['resource' => $resourceUrl]);
 
+        // Check for explicitly configured authorization server (out-of-band configuration per RFC 9470)
+        $explicitAuthServer = $this->config->getAuthorizationServer();
+        if ($explicitAuthServer !== null) {
+            $this->logger->info('Using explicitly configured authorization server', [
+                'auth_server' => $explicitAuthServer,
+                'resource' => $resourceUrl,
+            ]);
+
+            // Discover Authorization Server Metadata directly
+            $authServerMetadata = $this->discoverAuthorizationServerMetadata($explicitAuthServer);
+
+            // Determine scopes (may be in WWW-Authenticate header or empty)
+            $scopes = [];
+            if (isset($wwwAuthHeader['scope'])) {
+                $scopes = explode(' ', $wwwAuthHeader['scope']);
+            }
+            $scopes = array_merge($scopes, $this->config->getAdditionalScopes());
+
+            // Create minimal resource metadata for this flow
+            $resourceMetadata = ProtectedResourceMetadata::fromArray([
+                'resource' => $resourceUrl,
+                'authorization_servers' => [$authServerMetadata->issuer],
+            ]);
+
+            // Perform authorization flow
+            $tokens = $this->performAuthorizationFlow(
+                $resourceUrl,
+                $resourceMetadata,
+                $authServerMetadata,
+                $scopes
+            );
+
+            // Store tokens
+            $this->config->getTokenStorage()->store($resourceUrl, $tokens);
+
+            return $tokens;
+        }
+
         // Step 1: Discover Protected Resource Metadata
         $resourceMetadataUrl = $wwwAuthHeader['resource_metadata'] ?? null;
         $resourceMetadata = $this->discoverResourceMetadata($resourceUrl, $resourceMetadataUrl);
@@ -339,21 +377,41 @@ class OAuthClient implements OAuthClientInterface
     ): AuthorizationRequest {
         $this->logger->info('Initiating web OAuth authorization', ['resource' => $resourceUrl]);
 
-        // Step 1: Discover Protected Resource Metadata
-        // Use resource_metadata URL from WWW-Authenticate header if provided (per MCP spec)
-        $resourceMetadataUrl = $wwwAuthHeader['resource_metadata'] ?? null;
-        $resourceMetadata = $this->discoverResourceMetadata($resourceUrl, $resourceMetadataUrl);
+        // Check for explicitly configured authorization server (out-of-band configuration per RFC 9470)
+        $explicitAuthServer = $this->config->getAuthorizationServer();
+        if ($explicitAuthServer !== null) {
+            $this->logger->info('Using explicitly configured authorization server for web flow', [
+                'auth_server' => $explicitAuthServer,
+                'resource' => $resourceUrl,
+            ]);
 
-        // Step 2: Select authorization server
-        $authServerUrl = $resourceMetadata->getPrimaryAuthorizationServer();
-        if ($authServerUrl === null) {
-            throw new OAuthException(
-                'No authorization server found in Protected Resource Metadata'
-            );
+            // Discover Authorization Server Metadata directly
+            $authServerMetadata = $this->discoverAuthorizationServerMetadata($explicitAuthServer);
+
+            // Create minimal resource metadata
+            $resourceMetadata = ProtectedResourceMetadata::fromArray([
+                'resource' => $resourceUrl,
+                'authorization_servers' => [$authServerMetadata->issuer],
+            ]);
+
+            $resourceMetadataUrl = null; // No resource metadata URL when explicitly configured
+        } else {
+            // Step 1: Discover Protected Resource Metadata
+            // Use resource_metadata URL from WWW-Authenticate header if provided (per MCP spec)
+            $resourceMetadataUrl = $wwwAuthHeader['resource_metadata'] ?? null;
+            $resourceMetadata = $this->discoverResourceMetadata($resourceUrl, $resourceMetadataUrl);
+
+            // Step 2: Select authorization server
+            $authServerUrl = $resourceMetadata->getPrimaryAuthorizationServer();
+            if ($authServerUrl === null) {
+                throw new OAuthException(
+                    'No authorization server found in Protected Resource Metadata'
+                );
+            }
+
+            // Step 3: Discover Authorization Server Metadata
+            $authServerMetadata = $this->discoverAuthorizationServerMetadata($authServerUrl);
         }
-
-        // Step 3: Discover Authorization Server Metadata
-        $authServerMetadata = $this->discoverAuthorizationServerMetadata($authServerUrl);
 
         // Step 4: Get or register client credentials
         $credentials = $this->getClientCredentials($authServerMetadata->issuer, $authServerMetadata);

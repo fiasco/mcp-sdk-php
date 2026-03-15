@@ -41,6 +41,7 @@ final class OAuthConfigurationTest extends TestCase
         $config = new OAuthConfiguration();
 
         $this->assertNull($config->getClientCredentials());
+        $this->assertNull($config->getAuthorizationServer());
         $this->assertInstanceOf(MemoryTokenStorage::class, $config->getTokenStorage());
         $this->assertNull($config->getAuthCallback());
         $this->assertTrue($config->isCimdEnabled());
@@ -68,6 +69,41 @@ final class OAuthConfigurationTest extends TestCase
         $this->assertTrue($config->hasClientCredentials());
         $this->assertSame($credentials, $config->getClientCredentials());
         $this->assertSame('my-client', $config->getClientCredentials()->clientId);
+    }
+
+    /**
+     * Test configuration with explicit authorization server.
+     *
+     * This tests out-of-band configuration per RFC 9470 Section 2,
+     * which states that protected resource metadata is OPTIONAL and
+     * clients must support explicit authorization server configuration.
+     */
+    public function testConfigurationWithAuthorizationServer(): void
+    {
+        $config = new OAuthConfiguration(
+            authorizationServer: 'https://auth.example.com'
+        );
+
+        $this->assertSame('https://auth.example.com', $config->getAuthorizationServer());
+    }
+
+    /**
+     * Test configuration with both client credentials and authorization server.
+     */
+    public function testConfigurationWithCredentialsAndAuthServer(): void
+    {
+        $credentials = new ClientCredentials(
+            clientId: 'my-client',
+            clientSecret: 'my-secret'
+        );
+
+        $config = new OAuthConfiguration(
+            clientCredentials: $credentials,
+            authorizationServer: 'https://auth.example.com'
+        );
+
+        $this->assertTrue($config->hasClientCredentials());
+        $this->assertSame('https://auth.example.com', $config->getAuthorizationServer());
     }
 
     /**
